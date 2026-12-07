@@ -401,7 +401,11 @@ func loadConfigFromDir(root string) (*Config, error) {
 	if err != nil {
 		if os.IsNotExist(err) {
 			cfg.ProjectRoot = absoluteRoot
-			return cfg, validateConfig(cfg)
+			if envToken := strings.TrimSpace(os.Getenv("TUSK_CONTROL_TOKEN")); envToken != "" {
+		cfg.Control.Token = envToken
+	}
+
+	return cfg, validateConfig(cfg)
 		}
 		return cfg, fmt.Errorf("read tusk.json: %w", err)
 	}
@@ -436,6 +440,10 @@ func loadConfigFromDir(root string) (*Config, error) {
 		cfg.ProjectRoot = filepath.Join(absoluteRoot, cfg.ProjectRoot)
 	} else {
 		cfg.ProjectRoot = filepath.Clean(cfg.ProjectRoot)
+	}
+
+	if envToken := strings.TrimSpace(os.Getenv("TUSK_CONTROL_TOKEN")); envToken != "" {
+		cfg.Control.Token = envToken
 	}
 
 	return cfg, validateConfig(cfg)

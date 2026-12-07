@@ -84,7 +84,7 @@ func Run(args []string) {
 		}
 		scriptName := args[2]
 		if script, ok := cfg.Scripts[scriptName]; ok {
-			runScript(script, args[3:])
+			runScript(cfg.ProjectRoot, script, args[3:])
 		} else {
 			log.Fatalf("Script '%s' not found in tusk.json or composer.json", scriptName)
 		}
@@ -97,7 +97,7 @@ func Run(args []string) {
 	default:
 		// 3. Check for scripts (npm-style) if not a built-in command
 		if script, ok := cfg.Scripts[command]; ok {
-			runScript(script, args[2:])
+			runScript(cfg.ProjectRoot, script, args[2:])
 			return
 		}
 		// 4. Proxy everything else to the PHP CLI
@@ -445,19 +445,12 @@ func validateBootstrapWithTimeout(cfg *config.Config, timeout time.Duration) err
 	if err != nil || info.IsDir() {
 		return fmt.Errorf("application bootstrap required at %s; run `tusk doctor` for project diagnostics, `tusk init` for a new project, or add bootstrap/app.php before `tusk start`", path)
 	}
-	resultFile, err := os.CreateTemp("", "tusk-bootstrap-validation-*")
+	resultDir, err := os.MkdirTemp("", "tusk-bootstrap-validation-*")
 	if err != nil {
-		return fmt.Errorf("create bootstrap validation result: %w", err)
+		return fmt.Errorf("create bootstrap validation directory: %w", err)
 	}
-	resultPath := resultFile.Name()
-	if err := resultFile.Close(); err != nil {
-		_ = os.Remove(resultPath)
-		return fmt.Errorf("close bootstrap validation result: %w", err)
-	}
-	if err := os.Remove(resultPath); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("prepare bootstrap validation result: %w", err)
-	}
-	defer func() { _ = os.Remove(resultPath) }()
+	defer func() { _ = os.RemoveAll(resultDir) }()
+	resultPath := filepath.Join(resultDir, "result")
 
 	phpCode := `$application = null;
 $completed = false;
@@ -688,19 +681,64 @@ func newComponentRegistry() (*components.Registry, error) {
 	return components.NewRegistry(components.DefaultRegistrations()...)
 }
 
-func runScript(script string, extraArgs []string) {
-	fullCommand := script
-	if len(extraArgs) > 0 {
-		fullCommand += " " + strings.Join(extraArgs, " ")
+func buildScriptCommand(goos, projectRoot, script string, extraArgs []string) (*exec.Cmd, error) {
+	var cmd *exec.Cmd
+	if goos == "windows" {
+		fullCommand := script
+		if len(extraArgs) > 0 {
+			escaped := make([]string, 0, len(extraArgs))
+			for _, arg := range extraArgs {
+				safeArg, err := escapeWindowsCmdArg(arg)
+				if err != nil {
+					return nil, err
+				}
+				escaped = append(escaped, safeArg)
+			}
+			fullCommand += " " + strings.Join(escaped, " ")
+		}
+		cmd = exec.Command("cmd", "/C", fullCommand)
+	} else if len(extraArgs) > 0 {
+		cmdArgs := append([]string{"-c", script + ` "$@"`, "--"}, extraArgs...)
+		cmd = exec.Command("sh", cmdArgs...)
+	} else {
+		cmd = exec.Command("sh", "-c", script)
 	}
 
-	fmt.Printf("> %s\n", fullCommand)
+	if projectRoot != "" {
+		cmd.Dir = projectRoot
+	}
+	return cmd, nil
+}
 
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		cmd = exec.Command("cmd", "/C", fullCommand)
+func escapeWindowsCmdArg(arg string) (string, error) {
+	if strings.ContainsAny(arg, "\r\n\x00") {
+		return "", fmt.Errorf("script argument contains unsupported control characters")
+	}
+	var b strings.Builder
+	b.Grow(len(arg) + 4)
+	for i := 0; i < len(arg); i++ {
+		c := arg[i]
+		switch c {
+		case '^', '&', '|', '<', '>', '(', ')', '!', '"', '%', ' ', '\t':
+			b.WriteByte('^')
+			b.WriteByte(c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String(), nil
+}
+
+func runScript(projectRoot, script string, extraArgs []string) {
+	if len(extraArgs) > 0 {
+		fmt.Printf("> %s (%d args)\n", script, len(extraArgs))
 	} else {
-		cmd = exec.Command("sh", "-c", fullCommand)
+		fmt.Printf("> %s\n", script)
+	}
+
+	cmd, err := buildScriptCommand(runtime.GOOS, projectRoot, script, extraArgs)
+	if err != nil {
+		log.Fatalf("Script failed: %v", err)
 	}
 
 	cmd.Stdin = os.Stdin

@@ -47,3 +47,29 @@ func TestLoopbackControlDoesNotRequireToken(t *testing.T) {
 		t.Fatal("loopback control should not require a token")
 	}
 }
+
+func TestLoopbackControlEnforcesConfiguredToken(t *testing.T) {
+	cfg := config.ControlConfig{
+		Enabled: true,
+		Address: "127.0.0.1",
+		Port:    9091,
+		Token:   "loopback-secret",
+	}
+
+	unauthenticated := httptest.NewRequest("GET", "http://127.0.0.1/v1/healthz", nil)
+	if authorized(unauthenticated, cfg) {
+		t.Fatal("loopback control with configured token rejected missing Bearer token")
+	}
+
+	wrong := httptest.NewRequest("GET", "http://127.0.0.1/v1/healthz", nil)
+	wrong.Header.Set("Authorization", "Bearer wrong-secret")
+	if authorized(wrong, cfg) {
+		t.Fatal("loopback control with configured token accepted wrong Bearer token")
+	}
+
+	valid := httptest.NewRequest("GET", "http://127.0.0.1/v1/healthz", nil)
+	valid.Header.Set("Authorization", "Bearer loopback-secret")
+	if !authorized(valid, cfg) {
+		t.Fatal("loopback control with configured token rejected valid Bearer token")
+	}
+}

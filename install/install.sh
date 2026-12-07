@@ -1,69 +1,105 @@
 #!/bin/bash
-# Tusk Engine - Unix Auto-Installer (Ubuntu/macOS)
-# Usage: curl -fsSL https://tusk.sh/install.sh | bash
+# Tusk Engine - Unix Auto-Installer (Linux/macOS)
+# Usage: curl -fsSL --proto '=https' --tlsv1.2 https://tusk.sh/install.sh | bash
 
-set -e
+set -euo pipefail
 
+REPO="tusk-framework/tusk-engine"
 TUSK_HOME="$HOME/.tusk"
 BIN_DIR="$TUSK_HOME/bin"
-PHP_DIR="$TUSK_HOME/php"
 
 echo "--- Tusk Engine Auto-Installer ---"
 
-# 1. Create Directories
 mkdir -p "$BIN_DIR"
-mkdir -p "$PHP_DIR"
 
-# 2. Detect OS & Arch
-OS=$(uname -s | tr '[:upper:]' '[:lower:]')
-ARCH=$(uname -m)
-if [ "$ARCH" == "x86_64" ]; then ARCH="amd64"; fi
-if [ "$ARCH" == "aarch64" ] || [ "$ARCH" == "arm64" ]; then ARCH="arm64"; fi
+TMP_DIR="$(mktemp -d)"
+trap 'rm -rf "$TMP_DIR"' EXIT
 
-# 3. Download Tusk Engine
-# Mapping for GoReleaser names
-G_OS="$(uname -s | sed 's/Darwin/Darwin/;s/Linux/Linux/')"
-G_ARCH=$(uname -m)
-if [ "$G_ARCH" == "x86_64" ]; then G_ARCH="x86_64"; fi
-if [ "$G_ARCH" == "aarch64" ] || [ "$G_ARCH" == "arm64" ]; then G_ARCH="arm64"; fi
+# 1. Detect OS & Arch for GoReleaser archive names
+UNAME_S="$(uname -s)"
+case "$UNAME_S" in
+    Linux)  G_OS="Linux" ;;
+    Darwin) G_OS="Darwin" ;;
+    *)
+        echo "Error: Unsupported operating system: $UNAME_S" >&2
+        exit 1
+        ;;
+esac
 
-TUSK_VERSION_NAME="tusk_${G_OS}_${G_ARCH}"
-TUSK_URL="https://github.com/tusk-framework/tusk-engine/releases/latest/download/${TUSK_VERSION_NAME}.tar.gz"
+UNAME_M="$(uname -m)"
+case "$UNAME_M" in
+    x86_64|amd64)  G_ARCH="x86_64" ;;
+    aarch64|arm64) G_ARCH="arm64" ;;
+    *)
+        echo "Error: Unsupported architecture: $UNAME_M" >&2
+        exit 1
+        ;;
+esac
 
-echo "Downloading Tusk Engine ($TUSK_VERSION_NAME)..."
-curl -L -o "$TUSK_HOME/tusk.tar.gz" "$TUSK_URL"
-tar -xzf "$TUSK_HOME/tusk.tar.gz" -C "$BIN_DIR"
-rm "$TUSK_HOME/tusk.tar.gz"
-chmod +x "$BIN_DIR/tusk"
-
-# 4. Download & Setup PHP (Static Binary)
-# Using a placeholder static PHP provider
-PHP_URL="https://github.com/crazywhalecc/static-php-cli/releases/latest/download/php-8.3.3-static-${OS}-${ARCH}.tar.gz"
-
-if [ ! -f "$PHP_DIR/php" ]; then
-    echo "Downloading Static PHP..."
-    curl -L -o "$TUSK_HOME/php.tar.gz" "$PHP_URL"
-    tar -xzf "$TUSK_HOME/php.tar.gz" -C "$PHP_DIR"
-    rm "$TUSK_HOME/php.tar.gz"
-else
-    echo "PHP already installed in $PHP_DIR"
+# 2. Resolve release tag (allow pinning via TUSK_VERSION)
+VERSION="${TUSK_VERSION:-}"
+if [ -z "$VERSION" ]; then
+    VERSION="$(curl -fsSL --proto '=https' --tlsv1.2 "https://api.github.com/repos/${REPO}/releases/latest" \
+        | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+        | head -n 1)"
 fi
 
-# 5. Update PATH
-SHELL_TYPE=$(basename "$SHELL")
-RC_FILE=""
+if [ -z "$VERSION" ]; then
+    echo "Error: Unable to resolve latest Tusk Engine release version." >&2
+    exit 1
+fi
 
+ARCHIVE_NAME="tusk_${G_OS}_${G_ARCH}.tar.gz"
+BASE_URL="https://github.com/${REPO}/releases/download/${VERSION}"
+ARCHIVE_PATH="$TMP_DIR/$ARCHIVE_NAME"
+CHECKSUMS_PATH="$TMP_DIR/checksums.txt"
+
+echo "Downloading Tusk Engine ${VERSION} (${ARCHIVE_NAME})..."
+curl -fsSL --proto '=https' --tlsv1.2 -o "$ARCHIVE_PATH" "${BASE_URL}/${ARCHIVE_NAME}"
+curl -fsSL --proto '=https' --tlsv1.2 -o "$CHECKSUMS_PATH" "${BASE_URL}/checksums.txt"
+
+# 3. Verify SHA-256 checksum before extracting
+EXPECTED_SHA="$(awk -v file="$ARCHIVE_NAME" '$2 == file || $2 == ("*" file) { print $1; exit }' "$CHECKSUMS_PATH")"
+if [ -z "$EXPECTED_SHA" ]; then
+    echo "Error: Checksum entry for ${ARCHIVE_NAME} not found in checksums.txt." >&2
+    exit 1
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL_SHA="$(sha256sum "$ARCHIVE_PATH" | awk '{print $1}')"
+elif command -v shasum >/dev/null 2>&1; then
+    ACTUAL_SHA="$(shasum -a 256 "$ARCHIVE_PATH" | awk '{print $1}')"
+else
+    echo "Error: Neither sha256sum nor shasum is available to verify download integrity." >&2
+    exit 1
+fi
+
+if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
+    echo "Error: SHA-256 verification failed for ${ARCHIVE_NAME}." >&2
+    echo "  Expected: $EXPECTED_SHA" >&2
+    echo "  Actual:   $ACTUAL_SHA" >&2
+    exit 1
+fi
+
+echo "Checksum verified (${ACTUAL_SHA}). Extracting to ${BIN_DIR}..."
+tar -xzf "$ARCHIVE_PATH" -C "$BIN_DIR"
+chmod +x "$BIN_DIR/tusk"
+
+# 4. Update PATH
+SHELL_TYPE="$(basename "${SHELL:-sh}")"
 case "$SHELL_TYPE" in
     bash) RC_FILE="$HOME/.bashrc" ;;
     zsh)  RC_FILE="$HOME/.zshrc" ;;
     *)    RC_FILE="$HOME/.profile" ;;
 esac
 
-if ! grep -q "$BIN_DIR" "$RC_FILE"; then
+if [ ! -f "$RC_FILE" ] || ! grep -q "$BIN_DIR" "$RC_FILE"; then
     echo "Adding Tusk to PATH in $RC_FILE..."
-    echo "export PATH=\"\$PATH:$BIN_DIR:$PHP_DIR\"" >> "$RC_FILE"
+    echo "export PATH=\"\$PATH:$BIN_DIR\"" >> "$RC_FILE"
 fi
 
-echo -e "\nInstallation Complete!"
+echo ""
+echo "Installation Complete!"
 echo "Please run: source $RC_FILE"
-echo "Try: tusk --help"
+echo "Next, provision the signed PHP, Composer, and RoadRunner toolchain:"
+echo "  tusk setup --toolchain"

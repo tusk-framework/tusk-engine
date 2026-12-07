@@ -10,7 +10,8 @@ import (
 )
 
 func authorized(request *http.Request, cfg config.ControlConfig) bool {
-	if isLoopbackAddress(cfg.Address) {
+	expected := strings.TrimSpace(cfg.Token)
+	if isLoopbackAddress(cfg.Address) && expected == "" {
 		return true
 	}
 
@@ -21,7 +22,6 @@ func authorized(request *http.Request, cfg config.ControlConfig) bool {
 	}
 
 	provided := strings.TrimSpace(strings.TrimPrefix(header, scheme))
-	expected := strings.TrimSpace(cfg.Token)
 	if provided == "" || expected == "" {
 		return false
 	}

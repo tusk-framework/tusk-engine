@@ -85,7 +85,7 @@ func (s *Server) Start() error {
 	}
 	defer listener.Close()
 
-	server := &http.Server{Handler: s.Handler()}
+	server := newControlHTTPServer(s.Handler())
 	var privateDone chan error
 	if s.resilience != nil {
 		privateDone = make(chan error, 1)
@@ -302,6 +302,16 @@ type workerCounts struct {
 	Ready   int  `json:"ready"`
 	Active  int  `json:"active"`
 	Known   bool `json:"known"`
+}
+
+func newControlHTTPServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 2 * time.Second,
+		ReadTimeout:       5 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+	}
 }
 
 func writeJSON(writer http.ResponseWriter, statusCode int, value any) {
