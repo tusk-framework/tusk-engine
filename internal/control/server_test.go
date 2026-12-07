@@ -523,3 +523,11 @@ func TestResilienceServerStopWithExpiredContextClosesActivePublicConnection(t *t
 		t.Fatal("public server remained active after forced shutdown")
 	}
 }
+
+func TestControlHTTPServerConfiguresTimeouts(t *testing.T) {
+	srv := newControlHTTPServer(http.NewServeMux())
+	if srv.ReadHeaderTimeout <= 0 || srv.ReadTimeout <= 0 || srv.WriteTimeout <= 0 || srv.IdleTimeout <= 0 {
+		t.Fatalf("expected all control server timeouts to be positive, got ReadHeader=%v Read=%v Write=%v Idle=%v",
+			srv.ReadHeaderTimeout, srv.ReadTimeout, srv.WriteTimeout, srv.IdleTimeout)
+	}
+}

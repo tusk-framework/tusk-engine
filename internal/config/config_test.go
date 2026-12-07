@@ -412,6 +412,26 @@ func TestLoadConfigResolvesProjectRootAndRejectsInvalidLimits(t *testing.T) {
 	}
 }
 
+func TestLoadConfigUsesControlTokenFromEnv(t *testing.T) {
+	root := t.TempDir()
+	writeConfigFile(t, filepath.Join(root, "tusk.json"), `{
+		"control": {
+			"enabled": true,
+			"address": "0.0.0.0",
+			"port": 9091
+		}
+	}`)
+	t.Setenv("TUSK_CONTROL_TOKEN", "env-control-secret")
+
+	cfg, err := loadConfigFromDir(root)
+	if err != nil {
+		t.Fatalf("loadConfigFromDir() error = %v", err)
+	}
+	if cfg.Control.Token != "env-control-secret" {
+		t.Fatalf("cfg.Control.Token = %q, want %q", cfg.Control.Token, "env-control-secret")
+	}
+}
+
 func writeConfigFile(t *testing.T, path string, contents string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
