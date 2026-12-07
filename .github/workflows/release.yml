@@ -36,7 +36,7 @@ jobs:
       validated: ${{ steps.checks.outputs.validated }}
     steps:
       - name: Checkout workflow source
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
@@ -97,7 +97,7 @@ jobs:
       attestations: write
     steps:
       - name: Checkout repository for local publication action
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: main
       - name: Publish exact stable tag
