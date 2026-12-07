@@ -14,7 +14,7 @@ COPY . .
 RUN go build -o tusk ./cmd/tusk
 
 # Runtime Stage
-FROM alpine:3.21
+FROM alpine:3.24
 
 WORKDIR /app
 
