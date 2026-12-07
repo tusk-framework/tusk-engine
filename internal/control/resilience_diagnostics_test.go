@@ -136,3 +136,37 @@ func TestResilienceDiagnosticsDeterministicAggregateAndExpiry(t *testing.T) {
 		t.Fatalf("remote snapshot = %#v", remote)
 	}
 }
+
+func TestResilienceDiagnosticsStoreEvictsExpiredWorkersAtCapacity(t *testing.T) {
+	store := NewResilienceDiagnosticsStore()
+	now := time.Unix(1_700_000_000, 0).UTC()
+
+	for i := 0; i < maxResilienceWorkers; i++ {
+		err := store.Record(WorkerResilienceReport{
+			SchemaVersion: "v1",
+			WorkerID:      fmt.Sprintf("worker-%d", i),
+			Sequence:      1,
+		}, now)
+		if err != nil {
+			t.Fatalf("Record(worker-%d) error = %v", i, err)
+		}
+	}
+
+	// Active workers cannot be evicted yet.
+	if err := store.Record(WorkerResilienceReport{
+		SchemaVersion: "v1",
+		WorkerID:      "worker-overflow",
+		Sequence:      1,
+	}, now.Add(5*time.Second)); err == nil {
+		t.Fatal("expected capacity error while all workers are still within lease")
+	}
+
+	// After lease expires, stale workers are evicted to allow new workers.
+	if err := store.Record(WorkerResilienceReport{
+		SchemaVersion: "v1",
+		WorkerID:      "worker-recycled",
+		Sequence:      1,
+	}, now.Add(resilienceLease+time.Second)); err != nil {
+		t.Fatalf("Record(worker-recycled) after lease expiry error = %v", err)
+	}
+}

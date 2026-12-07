@@ -84,7 +84,15 @@ func (s *ResilienceDiagnosticsStore) Record(report WorkerResilienceReport, recei
 		return errors.New("resilience sequence is not newer")
 	}
 	if !exists && len(s.workers) >= maxResilienceWorkers {
-		return errors.New("resilience worker capacity reached")
+		now := receivedAt.UTC()
+		for id, entry := range s.workers {
+			if now.Sub(entry.receivedAt) > resilienceLease {
+				delete(s.workers, id)
+			}
+		}
+		if len(s.workers) >= maxResilienceWorkers {
+			return errors.New("resilience worker capacity reached")
+		}
 	}
 	s.workers[report.WorkerID] = storedResilienceReport{report: copyOf, receivedAt: receivedAt.UTC()}
 	return nil

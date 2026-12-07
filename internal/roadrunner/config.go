@@ -101,7 +101,11 @@ func Project(cfg *config.Config) ([]byte, error) {
 	}
 
 	workerPath := filepath.ToSlash(filepath.Join(cfg.ProjectRoot, generatedWorkerPath))
-	command := fmt.Sprintf("%s %s", cfg.PhpBinary, workerPath)
+	command := formatServerCommand(cfg.PhpBinary, workerPath)
+	execTTL := "30s"
+	if cfg.Timeout > 0 {
+		execTTL = fmt.Sprintf("%ds", cfg.Timeout)
+	}
 	address := strings.TrimSpace(cfg.Address)
 	if address == "" {
 		address = "127.0.0.1"
@@ -126,7 +130,7 @@ func Project(cfg *config.Config) ([]byte, error) {
 				Debug:        false,
 				Supervisor: supervisorConfig{
 					MaxWorkerMemory: 256,
-					ExecTTL:         "30s",
+					ExecTTL:         execTTL,
 				},
 			},
 		},
@@ -151,4 +155,15 @@ func Project(cfg *config.Config) ([]byte, error) {
 	}
 
 	return yaml.Marshal(projected)
+}
+
+func formatServerCommand(phpBinary, workerPath string) string {
+	return quoteCommandArg(phpBinary) + " " + quoteCommandArg(workerPath)
+}
+
+func quoteCommandArg(arg string) string {
+	if strings.ContainsAny(arg, " \t") {
+		return `"` + strings.ReplaceAll(arg, `"`, `\"`) + `"`
+	}
+	return arg
 }
