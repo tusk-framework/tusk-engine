@@ -149,3 +149,22 @@ func TestProjectOmitsJobsForHTTPOnlyConfig(t *testing.T) {
 		t.Fatalf("HTTP-only config unexpectedly contains jobs section:\n%s", projected)
 	}
 }
+
+func TestProjectQuotesCommandPathsWithSpacesAndAppliesTimeout(t *testing.T) {
+	cfg := config.DefaultConfig()
+	cfg.PhpBinary = `C:\Program Files\PHP\php.exe`
+	cfg.ProjectRoot = `/tmp/my app`
+	cfg.Timeout = 45
+
+	projected, err := Project(cfg)
+	if err != nil {
+		t.Fatalf("Project() error = %v", err)
+	}
+	contents := string(projected)
+	if !strings.Contains(contents, `'"C:\Program Files\PHP\php.exe" "/tmp/my app/.tusk/runtime/worker.php"'`) {
+		t.Fatalf("expected quoted command in projected config:\n%s", contents)
+	}
+	if !strings.Contains(contents, "exec_ttl: 45s") {
+		t.Fatalf("expected exec_ttl: 45s in projected config:\n%s", contents)
+	}
+}

@@ -66,3 +66,15 @@ func TestHTTPDownloaderHonorsCancellation(t *testing.T) {
 		t.Fatalf("cancelled Download() error = %v, want context.Canceled", err)
 	}
 }
+
+func TestHTTPDownloaderRejectsInsecureRedirect(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://insecure.example.test/tool.tar.gz", http.StatusFound)
+	}))
+	defer server.Close()
+
+	_, err := (HTTPDownloader{Client: server.Client()}).Download(context.Background(), server.URL, 1024)
+	if err == nil || !strings.Contains(err.Error(), "HTTPS") {
+		t.Fatalf("Download() on HTTP redirect = %v, want HTTPS redirect error", err)
+	}
+}

@@ -56,3 +56,12 @@ func TestBuildScriptCommandWindowsRejectsNewlines(t *testing.T) {
 		t.Fatal("expected error for newline in Windows script argument")
 	}
 }
+
+func TestRunWithExitCodeVersion(t *testing.T) {
+	if code := RunWithExitCode([]string{"tusk", "version"}); code != 0 {
+		t.Fatalf("RunWithExitCode(version) = %d, want 0", code)
+	}
+	if code := RunWithExitCode([]string{"tusk", "--version"}); code != 0 {
+		t.Fatalf("RunWithExitCode(--version) = %d, want 0", code)
+	}
+}

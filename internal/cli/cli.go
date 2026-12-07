@@ -90,6 +90,8 @@ func Run(args []string) {
 		}
 	case "help":
 		printHelp()
+	case "version", "--version", "-v":
+		fmt.Printf("Tusk Engine %s\n", documentationVersion)
 	case "docs":
 		if err := runDocs(args[2:], os.Stdout, userdocs.UserGuide, documentationVersion); err != nil {
 			log.Printf("Documentation command failed: %v", err)
@@ -108,8 +110,28 @@ func Run(args []string) {
 // RunWithExitCode preserves Run's compatibility while allowing the binary to
 // report explicit setup failures to CI and shell scripts.
 func RunWithExitCode(args []string) int {
+	if len(args) >= 2 && (args[1] == "version" || args[1] == "--version" || args[1] == "-v") {
+		fmt.Printf("Tusk Engine %s\n", documentationVersion)
+		return 0
+	}
 	if len(args) >= 2 && args[1] == "docs" {
 		if err := runDocs(args[2:], os.Stdout, userdocs.UserGuide, documentationVersion); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) >= 2 && args[1] == "doctor" {
+		cfg := config.LoadConfig()
+		if err := runDoctorTo(cfg, args[2:], os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
+	if len(args) >= 2 && args[1] == "toolchain" {
+		cfg := config.LoadConfig()
+		if err := runToolchainCommandTo(cfg, args[2:], os.Stdout, nil); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}
@@ -619,7 +641,7 @@ func runServerWithConfigUsing(cfg *config.Config, factory engineRuntime.ProcessF
 	controlFactory := func(descriptors []components.Descriptor) (engine.ControlPlane, error) {
 		return control.NewServer(cfg.Control, manager, control.Metadata{
 			EngineName:     "tusk-engine",
-			Version:        "0.1.0",
+			Version:        documentationVersion,
 			GoVersion:      runtime.Version(),
 			OS:             runtime.GOOS,
 			Arch:           runtime.GOARCH,

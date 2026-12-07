@@ -32,10 +32,22 @@ func (d HTTPDownloader) Download(ctx context.Context, rawURL string, maxBytes in
 		return nil, fmt.Errorf("download URL must use HTTPS and include a host")
 	}
 
-	client := d.Client
-	if client == nil {
-		client = &http.Client{}
+	var clientCopy http.Client
+	if d.Client != nil {
+		clientCopy = *d.Client
 	}
+	if clientCopy.CheckRedirect == nil {
+		clientCopy.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return fmt.Errorf("download exceeded maximum redirects")
+			}
+			if req.URL.Scheme != "https" || req.URL.Host == "" || req.URL.User != nil {
+				return fmt.Errorf("redirect target must use HTTPS without userinfo")
+			}
+			return nil
+		}
+	}
+	client := &clientCopy
 	requestContext := ctx
 	var cancel context.CancelFunc
 	if d.Timeout > 0 {
