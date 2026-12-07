@@ -32,7 +32,7 @@ jobs:
       current-validated: ${{ steps.required.outputs.validated }}
     steps:
       - name: Check out trusted default-branch workflow code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
@@ -116,13 +116,13 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
     steps:
       - name: Check out trusted default-branch release code
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: main
           fetch-depth: 0
 
       - name: Set up Go
-        uses: actions/setup-go@v6
+        uses: actions/setup-go@v7
         with:
           go-version: '1.23'
 
